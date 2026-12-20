@@ -1,3 +1,16 @@
+> [!WARNING]
+> **Archived / Discontinued**
+>
+> Development has ended. We found no practical way to deliver a lag-free, system-wide macOS- or Windows-style cursor while preserving normal mouse input on non-rooted Android 15.
+>
+> **Final device test** — [`d490eae`](https://github.com/sepseven/CustomCursor/commit/d490eae3b0d3c45398bcd218f3414f914091daa8) on a non-rooted Xiaomi Redmi Note 6 Pro (`tulip`), 4 GB RAM, Evolution X 10.3.1 (Android 15, API 35).
+>
+> - **Shizuku** could not provide a global pointer override because stock Android 15 does not expose `IInputManager.setCustomPointerIcon()`.
+> - **Accessibility overlay** — After a clean install, enabling **Custom Cursor Overlay** in Accessibility Settings, force-stopping the app and retrying, the dashboard still showed **Service: Off**. The service never connected successfully on this device.
+> - **Android 15 input limits** — Even with a working connection, ordinary apps cannot passively observe global mouse movement. Tracking intercepts clicks and scrolling, and `TYPE_ACCESSIBILITY_OVERLAY` leaves the native Android pointer visible.
+>
+> The build and setup instructions below remain for historical reference.
+
 # Custom Cursor for Android 15
 
 Try original macOS 26-style and Windows 11-style cursors in Live Preview. Each set has its own arrow, I-beam and pointing hand. The app also has crosshair, circle, diamond and star shapes. Choose the shape manually. Android does not report another app's cursor role to this service.

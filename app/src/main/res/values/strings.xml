@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Custom Cursor</string>
     <string name="accessibility_service_label">Custom Cursor Overlay</string>
-    <string name="accessibility_service_description">Draws a custom cursor system-wide. No personal data collected.</string>
+    <string name="accessibility_service_description">Draws a cursor over other apps in tracking mode. Mouse clicks and scrolling are intercepted until you stop tracking using touch. No screen contents are read.</string>
 </resources>

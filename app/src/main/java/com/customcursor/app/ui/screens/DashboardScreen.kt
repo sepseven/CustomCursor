@@ -1,10 +1,15 @@
 package com.customcursor.app.ui.screens
 
-import android.content.Context
+import android.content.ComponentName
+import android.database.ContentObserver
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -18,15 +23,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.customcursor.app.model.CursorShape
-import com.customcursor.app.shizuku.ShizukuCursorHelper
-import com.customcursor.app.service.CursorOverlayService
+import com.customcursor.app.model.CursorSet
+import com.customcursor.app.accessibility.CursorAccessibilityService
+import com.customcursor.app.accessibility.OverlayState
 import com.customcursor.app.ui.components.ColorPickerDialog
 import com.customcursor.app.ui.components.CursorPreviewCanvas
 import com.customcursor.app.ui.theme.NeonCyan
@@ -39,12 +44,20 @@ fun DashboardScreen(vm: CursorViewModel) {
     val ctx = LocalContext.current
     var showFill by remember { mutableStateOf(false) }
     var showBorder by remember { mutableStateOf(false) }
-    var applied by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (applied) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "btn_scale"
-    )
+    val status by CursorAccessibilityService.status.collectAsStateWithLifecycle()
+    val configured = serviceEnabled()
+    val saved by vm.persisted.collectAsStateWithLifecycle()
+    val saveFailed by vm.saveFailed.collectAsStateWithLifecycle()
+    val serviceOn = status != OverlayState.DISCONNECTED
+    val tracking = status == OverlayState.TRACKING || status == OverlayState.WAITING
+    val banner = when (status) {
+        OverlayState.DISCONNECTED -> if (configured) "Service enabled • Waiting for connection"
+            else "Service off • Tap to enable"
+        OverlayState.READY -> "Service connected • Tracking off"
+        OverlayState.WAITING -> "Overlay attached • Move your mouse"
+        OverlayState.TRACKING -> "Overlay active • Mouse detected"
+        OverlayState.ERROR -> "Service connected • Overlay failed"
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -76,8 +89,7 @@ fun DashboardScreen(vm: CursorViewModel) {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            val serviceOn = isAccOn(ctx)
-            val statusBrush = if (serviceOn)
+            val statusBrush = if (serviceOn && status != OverlayState.ERROR)
                 Brush.horizontalGradient(listOf(Color(0xFF1B5E20), Color(0xFF2E7D32)))
             else
                 Brush.horizontalGradient(listOf(Color(0xFF4A148C), Color(0xFF6A1B9A)))
@@ -99,7 +111,7 @@ fun DashboardScreen(vm: CursorViewModel) {
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = if (serviceOn) "Service: Active" else "Service: Off — Tap to enable",
+                        text = banner,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyMedium
@@ -107,17 +119,40 @@ fun DashboardScreen(vm: CursorViewModel) {
                 }
             }
 
+            if (serviceOn && Build.VERSION.SDK_INT >= 34) {
+                SectionCard("System-wide tracking") {
+                    Text("Tracking intercepts mouse clicks and scrolling in every app. " +
+                        "Use your touchscreen to return here and stop tracking. " +
+                        "The Android pointer may remain visible.")
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { CursorAccessibilityService.requestTracking(!tracking && status != OverlayState.ERROR) }) {
+                        Text(when {
+                            tracking -> "Stop tracking"
+                            status == OverlayState.ERROR -> "Dismiss error"
+                            else -> "Start tracking with saved cursor"
+                        })
+                    }
+                }
+            } else if (Build.VERSION.SDK_INT < 34) {
+                Text("System-wide tracking requires Android 14 or newer.")
+            }
+
             SectionCard("Live Preview") {
                 CursorPreviewCanvas(config = config, modifier = Modifier.fillMaxWidth())
             }
 
-            SectionCard("Arrow presets") {
+            SectionCard("Cursor set") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.selectArrow(blackFill = true) }) { Text("macOS") }
-                    OutlinedButton(onClick = { vm.selectArrow(blackFill = false) }) { Text("Windows") }
+                    for (set in CursorSet.entries) {
+                        FilterChip(
+                            selected = set == config.preset,
+                            onClick = { vm.selectPreset(set) },
+                            label = { Text(set.label) }
+                        )
+                    }
                 }
-                Text("Move your mouse over Live Preview to try the arrow. " +
-                    ShizukuCursorHelper.STATUS, style = MaterialTheme.typography.bodySmall)
+                Text("Choose a shape manually, then tap Set Now to save it for tracking.",
+                    style = MaterialTheme.typography.bodySmall)
             }
 
             SectionCard("Shape") {
@@ -226,32 +261,14 @@ fun DashboardScreen(vm: CursorViewModel) {
             }
 
             Button(
-                onClick = {
-                    vm.applyAndPersist()
-                    val serviceIntent = Intent(ctx, CursorOverlayService::class.java)
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O)
-                        ctx.startForegroundService(serviceIntent)
-                    else
-                        ctx.startService(serviceIntent)
-                    applied = true
-                },
-                modifier = Modifier.fillMaxWidth().height(60.dp).scale(scale),
+                onClick = vm::applyAndPersist,
+                modifier = Modifier.fillMaxWidth().height(60.dp),
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = NeonCyan)
             ) {
-                AnimatedVisibility(visible = applied, enter = fadeIn() + scaleIn(), exit = fadeOut()) {
-                    Row {
-                        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color.Black)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                }
-                Text(
-                    text = if (applied) "Applied!" else "Set Now",
-                    color = Color.Black,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleMedium
-                )
+                Text(if (saved == config && !saveFailed) "Saved" else "Set Now", color = Color.Black)
             }
+            if (saveFailed) Text("Could not access cursor settings. Tap Set Now to retry.")
 
             Spacer(Modifier.height(32.dp))
         }
@@ -294,8 +311,29 @@ fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-fun isAccOn(ctx: Context): Boolean {
-    val name = "${ctx.packageName}/.accessibility.CursorAccessibilityService"
-    val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
-    return enabled.split(':').any { it.equals(name, ignoreCase = true) }
+@Composable
+private fun serviceEnabled(): Boolean {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val resolver = context.contentResolver
+    val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    val component = remember(context) { ComponentName(context, CursorAccessibilityService::class.java) }
+    fun readEnabled() = Settings.Secure.getString(resolver, key).orEmpty()
+        .split(':').any { ComponentName.unflattenFromString(it) == component }
+    var enabled by remember(context) { mutableStateOf(readEnabled()) }
+    DisposableEffect(lifecycle, resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { enabled = readEnabled() }
+        }
+        val resume = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) enabled = readEnabled()
+        }
+        resolver.registerContentObserver(Settings.Secure.getUriFor(key), false, observer)
+        lifecycle.addObserver(resume)
+        onDispose {
+            lifecycle.removeObserver(resume)
+            resolver.unregisterContentObserver(observer)
+        }
+    }
+    return enabled
 }

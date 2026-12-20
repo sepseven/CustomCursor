@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.customcursor.app.model.CursorShape
+import com.customcursor.app.shizuku.ShizukuCursorHelper
 import com.customcursor.app.service.CursorOverlayService
 import com.customcursor.app.ui.components.ColorPickerDialog
 import com.customcursor.app.ui.components.CursorPreviewCanvas
@@ -108,6 +109,15 @@ fun DashboardScreen(vm: CursorViewModel) {
 
             SectionCard("Live Preview") {
                 CursorPreviewCanvas(config = config, modifier = Modifier.fillMaxWidth())
+            }
+
+            SectionCard("Arrow presets") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { vm.selectArrow(blackFill = true) }) { Text("macOS") }
+                    OutlinedButton(onClick = { vm.selectArrow(blackFill = false) }) { Text("Windows") }
+                }
+                Text("Move your mouse over Live Preview to try the arrow. " +
+                    ShizukuCursorHelper.STATUS, style = MaterialTheme.typography.bodySmall)
             }
 
             SectionCard("Shape") {

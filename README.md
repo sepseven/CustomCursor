@@ -1,6 +1,6 @@
 # Custom Cursor — Android 15 App
 
-A premium Android 15 app that lets you customize your physical mouse pointer (Bluetooth/OTG) system-wide using two methods: Accessibility Service overlay (no-root) and Shizuku/ADB privileged API.
+Configure mouse cursor shapes and colors, try native arrow icons in Live Preview, and experiment with an accessibility overlay.
 
 ---
 
@@ -23,7 +23,7 @@ com.customcursor.app/
 │   ├── CursorOverlayService.kt          ← Foreground service (keeps overlay alive)
 │   └── BootReceiver.kt                  ← Auto-start on reboot
 └── shizuku/
-    └── ShizukuCursorHelper.kt           ← METHOD 2: True PointerIcon via Shizuku
+    └── ShizukuCursorHelper.kt           ← Android 15 compatibility notice
 ```
 
 ---
@@ -42,30 +42,15 @@ com.customcursor.app/
 - `SYSTEM_ALERT_WINDOW` (for the overlay window)
 - `FOREGROUND_SERVICE` (to keep service alive)
 
-**Limitation:** The native system cursor is still visible underneath on some ROMs. On AOSP Android 15 the system cursor is hidden when an accessibility overlay covers it.
+**Limitation** — A non-touchable overlay may receive no mouse hover events and cannot reliably hide the native cursor. Test movement on your device.
 
 ---
 
-## Method 2: Shizuku / ADB — True PointerIcon Override
+## Method 2 — Shizuku compatibility on Android 15
 
-**How it works:**
-1. Shizuku runs a persistent binder service at shell UID (2000)
-2. `ShizukuCursorHelper` uses reflection to reach `IInputManager.setCustomPointerIcon()`
-3. This directly replaces the InputFlinger-level pointer icon — no overlay, no lag
-4. Change is system-wide and persists until reboot or explicit reset
+Stock [Android 15 IInputManager](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/core/java/android/hardware/input/IInputManager.aidl) has no `setCustomPointerIcon()`. Its `setPointerIcon` takes display, device and pointer IDs and a window input token. Granting Shizuku access does not provide a persistent global override. The app skips that operation and does not request Shizuku authorization.
 
-**Setup:**
-```bash
-# 1. Enable Developer Options and Wireless Debugging on the device
-# 2. Pair via ADB:
-adb pair <ip>:<port>
-adb connect <ip>:<debug-port>
-
-# 3. Install Shizuku from Play Store, then start it:
-adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh
-
-# 4. Open Shizuku app → grant permission to Custom Cursor
-```
+The macOS preset uses a black arrow with a white outline. Windows reverses those colors. Both use Android's public `PointerIcon.create` within Live Preview. Leaving the preview restores normal pointer handling.
 
 ---
 
@@ -124,18 +109,15 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ### Option C — GitHub Actions CI (auto-build on push)
-See `.github/workflows/build.yml` template below if you want cloud builds.
+Run **Build APK** on `main` or push to `main`. Download **CustomCursor-APK** from the successful run and unzip it to find `app-debug.apk`.
 
 ---
 
 ## Post-Install Setup
 
-1. Open **Custom Cursor** app
-2. Tap the purple banner → goes to **Settings → Accessibility**
-3. Enable **"Custom Cursor Overlay"** accessibility service
-4. Back in the app — configure shape, size, colors
-5. Tap **"Set Now"** (feel the haptic!) — cursor is now active system-wide
-6. Connect a Bluetooth or USB-OTG mouse and move it — you'll see your custom cursor
+1. Connect a Bluetooth or USB mouse and open **Custom Cursor**.
+2. Select **macOS** or **Windows** and move the mouse into and out of **Live Preview**. No special permissions are required for this check.
+3. Optionally enable the accessibility service via the dashboard banner and tap **Set Now** to save and broadcast the configuration. Check overlay behavior separately.
 
 ---
 
@@ -155,7 +137,7 @@ See `.github/workflows/build.yml` template below if you want cloud builds.
 | DataStore persistence across app restarts | ✅ |
 | Auto-start on device reboot | ✅ |
 | Accessibility Service overlay (no root) | ✅ |
-| Shizuku IInputManager override (privileged) | ✅ |
+| Shizuku global override | Unsupported on stock Android 15 |
 
 ---
 
@@ -165,6 +147,5 @@ See `.github/workflows/build.yml` template below if you want cloud builds.
 |---|---|
 | Overlay not showing | Enable the Accessibility Service in Settings |
 | Cursor position is offset | Rotate screen once to recalibrate overlay bounds |
-| Shizuku permission denied | Re-run start.sh via ADB, then grant in Shizuku app |
 | Build fails: `sdk.dir` not set | Copy `local.properties.template` → `local.properties` |
 | Gradle download hangs in Termux | Use a VPN or set `distributionUrl` to a local cache |

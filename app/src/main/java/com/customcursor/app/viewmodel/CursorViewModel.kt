@@ -35,6 +35,20 @@ class CursorViewModel(application: Application) : AndroidViewModel(application) 
             isEnabled=p[KEY_ENABLED]?:false
         ) }
     }
+    fun selectArrow(blackFill: Boolean) {
+        val black = android.graphics.Color.BLACK
+        val white = android.graphics.Color.WHITE
+        _config.update {
+            it.copy(
+                shape = CursorShape.ARROW,
+                fillColorArgb = if (blackFill) black else white,
+                borderColorArgb = if (blackFill) white else black,
+                borderThicknessDp = 2f,
+                opacity = 1f
+            )
+        }
+    }
+
     fun updateShape(s: CursorShape)    = _config.update { it.copy(shape=s) }
     fun updateSize(s: Float)           = _config.update { it.copy(sizeDp=s) }
     fun updateFillColor(c: Int)        = _config.update { it.copy(fillColorArgb=c) }
